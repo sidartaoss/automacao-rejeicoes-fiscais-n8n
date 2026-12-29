@@ -1,0 +1,6 @@
+.env*
+*.log
+*.sqlite*
+*cred*.json
+chave-local.txt
+node_modules/

@@ -1,0 +1,9 @@
+{
+  "eventoId": "f682c540-7f08-466b-8da0-1fa15482c204",
+  "versao": "1.0",
+  "evento": "NFE_REJEICAO_SIMULADA",
+  "ambiente": "DEMONSTRACAO",
+  "simulacao": true,
+  "pedido": 2,
+  "codigo": 204
+}

@@ -1,0 +1,91 @@
+{
+  "id": "Poc2FiscalLocal1",
+  "name": "PoC 2 - Webhook fiscal local",
+  "active": false,
+  "nodes": [
+    {
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "name": "Entrada",
+      "webhookId": "cd23574c-662a-4615-802b-4544804e75df",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "poc2-fiscal",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Poc2LocalHeader1",
+          "name": "PoC 2 local"
+        }
+      },
+      "id": "7ab9ed57-dc91-4052-a574-82b4cd515a00",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Validar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const e=$json.body;\nconst motivos={203:'Emitente não habilitado',204:'Duplicidade de NF-e',539:'Duplicidade com chave diferente'};\nif (!e || e.evento!=='NFE_REJEICAO_SIMULADA' || e.simulacao!==true || e.versao!=='1.0' || e.ambiente!=='DEMONSTRACAO' || !Number.isSafeInteger(e.pedido) || e.pedido<1 || ![203,204,539].includes(e.codigo) || typeof e.eventoId!=='string' || !/^[0-9a-f-]{36}$/i.test(e.eventoId) || Object.keys(e).length!==7) return [{json:{http:400,erro:'Evento inválido'}}];\nconst cache=$getWorkflowStaticData('global');\ncache.ids=cache.ids||[];\nconst duplicado=cache.ids.includes(e.eventoId);\nif(!duplicado) cache.ids=[...cache.ids.slice(-999),e.eventoId];\nreturn [{json:{http:200,eventoId:e.eventoId,duplicado,mensagem:'DEMONSTRAÇÃO | Pedido '+e.pedido+' | NF-e '+e.codigo+' - '+motivos[e.codigo]+' | Sem transmissão à SEFAZ. https://assistente-ia-suporte-erp.streamlit.app/'}}];"
+      },
+      "id": "7ab9ed57-dc91-4052-a574-82b4cd515a01",
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.http }}"
+        }
+      },
+      "id": "7ab9ed57-dc91-4052-a574-82b4cd515a02",
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}
