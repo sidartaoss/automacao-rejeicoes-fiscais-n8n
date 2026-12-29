@@ -1,0 +1,231 @@
+{
+  "name": "PoC 2 - Alertas fiscais Gmail",
+  "active": false,
+  "nodes": [
+    {
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "name": "Entrada",
+      "webhookId": "7a5ef14e-f16e-4047-b900-ffbc01413c12",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "poc2-fiscal",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Poc2LocalHeader1",
+          "name": "PoC 2 local"
+        }
+      },
+      "id": "d6fc4dee-51cf-4bb0-a529-e24b5a646ddd",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Validar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const e=$json.body;\nconst motivos={203:'Emitente não habilitado',204:'Duplicidade de NF-e',539:'Duplicidade com chave diferente'};\nif (!e || e.evento!=='NFE_REJEICAO_SIMULADA' || e.simulacao!==true || e.versao!=='1.0' || e.ambiente!=='DEMONSTRACAO' || !Number.isSafeInteger(e.pedido) || e.pedido<1 || ![203,204,539].includes(e.codigo) || typeof e.eventoId!=='string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(e.eventoId) || Object.keys(e).length!==7) return [{json:{http:400,erro:'Evento inválido'}}];\n\nconst cache=$getWorkflowStaticData('global');\nconst id=e.eventoId.toLowerCase();\nif ((cache.gmailIds||[]).includes(id)) return [{json:{http:200,eventoId:e.eventoId,duplicado:true}}];\nconst orientacao={\n203:'Revise a habilitação do emitente e os dados cadastrais antes de repetir o teste.',\n204:'Consulte o histórico do documento e confira a chave antes de reenviar.',\n539:'Compare CNPJ, série, número e chave com a nota registrada. Concilie a divergência antes de reenviar.'\n};\nconst assunto='[DEMO] NF-e '+e.codigo+' | Pedido '+e.pedido;\nconst html='<div style=\"max-width:560px;font:16px/1.55 Arial;color:#18334e\"><div style=\"background:#102740;color:white;padding:20px\">ERP Empresarial · Alerta fiscal</div><div style=\"padding:20px;background:#f2f7fa\"><b>DEMONSTRAÇÃO · SEM VALOR FISCAL</b><h2>Pedido '+e.pedido+' · NF-e '+e.codigo+'</h2><strong>'+motivos[e.codigo]+'</strong><p>'+orientacao[e.codigo]+'</p><p><a href=\"https://assistente-ia-suporte-erp.streamlit.app/\">Consultar assistente do ERP</a></p><small>Simulação local sem transmissão à SEFAZ.<br>Evento '+e.eventoId+'</small></div></div>';\nreturn [{json:{enviar:true,eventoId:e.eventoId,assunto,html}}];"
+      },
+      "id": "a6596ec8-cb6c-41ba-b210-a05b5aed14e7",
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.http }}"
+        }
+      },
+      "id": "90f99bbc-f978-4f2b-bb20-f4cc305b9f2b",
+      "position": [
+        1470,
+        100
+      ]
+    },
+    {
+      "name": "Novo evento?",
+      "id": "f998ef73-a5a2-42ed-81e4-0159ae4e2c92",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        510,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a59fe6ab-abc4-488c-aeda-760945cb3f96",
+              "leftValue": "={{ $json.enviar === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Gmail",
+      "id": "b4254080-75b7-4a78-a8ec-17f7474a9419",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        750,
+        -180
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "",
+        "subject": "={{ $json.assunto }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "Informe seu próprio e-mail fixo em To e conecte a credencial OAuth2."
+    },
+    {
+      "name": "Confirmar",
+      "id": "6d2093c3-de50-48c1-aa14-5ac59d5e348a",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        -270
+      ],
+      "parameters": {
+        "jsCode": "if (!$json.id || $json.error) return [{json:{http:503,erro:'Envio não confirmado'}}];\nconst eventoId=$('Validar').first().json.eventoId;\nconst cache=$getWorkflowStaticData('global');\ncache.gmailIds=[...(cache.gmailIds||[]).slice(-999),eventoId.toLowerCase()];\nreturn [{json:{http:200,eventoId,duplicado:false,gmailId:$json.id}}];"
+      }
+    },
+    {
+      "name": "Falha",
+      "id": "22dc1680-6d79-478d-aa9b-2c70f7315c1f",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        -60
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{http:503,erro:'Falha no Gmail'}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar": {
+      "main": [
+        [
+          {
+            "node": "Novo evento?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Novo evento?": {
+      "main": [
+        [
+          {
+            "node": "Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail": {
+      "main": [
+        [
+          {
+            "node": "Confirmar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmar": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Falha": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}
