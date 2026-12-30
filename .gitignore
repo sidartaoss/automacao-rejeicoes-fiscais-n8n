@@ -4,3 +4,5 @@
 *cred*.json
 chave-local.txt
 node_modules/
+
+*local.json

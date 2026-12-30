@@ -1,0 +1,347 @@
+{
+  "name": "PoC 2 - Gmail e Telegram",
+  "active": false,
+  "nodes": [
+    {
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "name": "Entrada",
+      "webhookId": "2b578dd6-4b61-4dba-9231-49a47016491e",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "poc2-fiscal",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Poc2LocalHeader1",
+          "name": "PoC 2 local"
+        }
+      },
+      "id": "38e0fe0f-5534-4dd4-8982-31dd1d8f156b",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Validar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const e=$json.body;\nconst motivos={203:'Emitente não habilitado',204:'Duplicidade de NF-e',539:'Duplicidade com chave diferente'};\nif (!e || e.evento!=='NFE_REJEICAO_SIMULADA' || e.simulacao!==true || e.versao!=='1.0' || e.ambiente!=='DEMONSTRACAO' || !Number.isSafeInteger(e.pedido) || e.pedido<1 || ![203,204,539].includes(e.codigo) || typeof e.eventoId!=='string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(e.eventoId) || Object.keys(e).length!==7) return [{json:{http:400,erro:'Evento inválido'}}];\n\nconst cache=$getWorkflowStaticData('global');\nconst id=e.eventoId.toLowerCase();\nconst emailOk=(cache.gmailIds||[]).includes(id);\nif (emailOk && (cache.telegramIds||[]).includes(id)) return [{json:{http:200,eventoId:e.eventoId,duplicado:true}}];\nconst orientacao={\n203:'Revise a habilitação do emitente e os dados cadastrais antes de repetir o teste.',\n204:'Consulte o histórico do documento e confira a chave antes de reenviar.',\n539:'Compare CNPJ, série, número e chave com a nota registrada. Concilie a divergência antes de reenviar.'\n};\nconst assunto='[DEMO] NF-e '+e.codigo+' | Pedido '+e.pedido;\nconst html='<div style=\"max-width:560px;font:16px/1.55 Arial;color:#18334e\"><div style=\"background:#102740;color:white;padding:20px\">ERP Empresarial · Alerta fiscal</div><div style=\"padding:20px;background:#f2f7fa\"><b>DEMONSTRAÇÃO · SEM VALOR FISCAL</b><h2>Pedido '+e.pedido+' · NF-e '+e.codigo+'</h2><strong>'+motivos[e.codigo]+'</strong><p>'+orientacao[e.codigo]+'</p><p><a href=\"https://assistente-ia-suporte-erp.streamlit.app/\">Consultar assistente do ERP</a></p><small>Simulação local sem transmissão à SEFAZ.<br>Evento '+e.eventoId+'</small></div></div>';\nconst texto=['<b>ERP Empresarial · Alerta fiscal</b>','DEMONSTRAÇÃO · SEM VALOR FISCAL','','Pedido '+e.pedido+' · NF-e','<b>'+e.codigo+' — '+motivos[e.codigo]+'</b>',orientacao[e.codigo],'','<a href=\"https://assistente-ia-suporte-erp.streamlit.app/\">Consultar assistente do ERP</a>','Sem transmissão à SEFAZ.','Evento <code>'+e.eventoId+'</code>'].join('\\n');\nreturn [{json:{enviar:!emailOk,telegram:emailOk,eventoId:e.eventoId,assunto,html,texto}}];"
+      },
+      "id": "22c88aee-33a8-413c-aa61-ffe85c3369c5",
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.http }}"
+        }
+      },
+      "id": "52fbb8d0-ebff-42f9-8fb0-af52c7a1b304",
+      "position": [
+        2020,
+        160
+      ]
+    },
+    {
+      "name": "Enviar Gmail?",
+      "id": "acef4f4a-792b-4fc1-bef7-5f789ce42869",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        510,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a59fe6ab-abc4-488c-aeda-760945cb3f96",
+              "leftValue": "={{ $json.enviar === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Gmail",
+      "id": "6ce394dc-83ce-438f-b8b8-714007b7eebc",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        750,
+        -130
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "",
+        "subject": "={{ $json.assunto }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "Informe seu próprio e-mail fixo em To e conecte a credencial OAuth2."
+    },
+    {
+      "name": "Registrar Gmail",
+      "id": "85e322e6-3a6a-42c9-b114-bc7e10b72794",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        990,
+        -130
+      ],
+      "parameters": {
+        "jsCode": "if (!$json.id || $json.error) return [{json:{http:503,erro:'Gmail não confirmado'}}];\nconst v=$('Validar').first().json;\nconst cache=$getWorkflowStaticData('global');\ncache.gmailIds=[...(cache.gmailIds||[]).slice(-999),v.eventoId.toLowerCase()];\nreturn [{json:{telegram:true,texto:v.texto,eventoId:v.eventoId}}];"
+      }
+    },
+    {
+      "name": "Falha",
+      "id": "8976d003-e90b-48b2-9bda-6e52fbeab776",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        350
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{http:503,erro:'Falha de notificação'}}];"
+      }
+    },
+    {
+      "name": "Enviar Telegram?",
+      "id": "cccd5b37-f266-4dbd-8192-dfe2ff11eac8",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1260,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "850ed795-3f70-49c9-9bfd-b11bc722cc02",
+              "leftValue": "={{ $json.telegram === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Telegram",
+      "position": [
+        1510,
+        -130
+      ],
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true,
+          "appendAttribution": false
+        }
+      },
+      "id": "20bed013-c59b-47e5-adcc-2b05a85bdfdf"
+    },
+    {
+      "name": "Confirmar Telegram",
+      "id": "9707f8ce-2c55-4cae-995f-bbdb10e6dbac",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1750,
+        -130
+      ],
+      "parameters": {
+        "jsCode": "const msg=$json.result??$json;\nif ($json.error || $json.ok===false || !Number.isSafeInteger(msg.message_id) || msg.message_id<=0) return [{json:{http:503,erro:'Telegram não confirmado'}}];\nconst eventoId=$('Validar').first().json.eventoId;\nconst cache=$getWorkflowStaticData('global');\ncache.telegramIds=[...(cache.telegramIds||[]).slice(-999),eventoId.toLowerCase()];\nreturn [{json:{http:200,eventoId,duplicado:false,gmail:true,telegram:true}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar": {
+      "main": [
+        [
+          {
+            "node": "Enviar Gmail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Gmail?": {
+      "main": [
+        [
+          {
+            "node": "Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar Telegram?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail": {
+      "main": [
+        [
+          {
+            "node": "Registrar Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Gmail": {
+      "main": [
+        [
+          {
+            "node": "Enviar Telegram?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Telegram?": {
+      "main": [
+        [
+          {
+            "node": "Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram": {
+      "main": [
+        [
+          {
+            "node": "Confirmar Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmar Telegram": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Falha": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}
